@@ -38,9 +38,11 @@ jobs:
       - name: Tag and Push Image
         run: |
           export IMAGE_NAME=$(echo "$IMAGE_NAME" | awk '{print tolower($0)}')
-          echo $IMAGE_NAME
-          env
-          echo ${{ env.REGISTRY }}/$IMAGE_NAME:master
+          VERSION=${{ steps.extract_tag.outputs.tag }}
+          MINOR=$(echo "$VERSION" | cut -d. -f1,2)
+          MAJOR=$(echo "$VERSION" | cut -d. -f1)
           docker pull ${{ env.REGISTRY }}/$IMAGE_NAME:master
-          docker tag ${{ env.REGISTRY }}/$IMAGE_NAME:master ${{ env.REGISTRY }}/$IMAGE_NAME:${{ steps.extract_tag.outputs.tag }}
-          docker push ${{ env.REGISTRY }}/$IMAGE_NAME:${{ steps.extract_tag.outputs.tag }}
+          for T in "$VERSION" "$MINOR" "$MAJOR"; do
+            docker tag ${{ env.REGISTRY }}/$IMAGE_NAME:master ${{ env.REGISTRY }}/$IMAGE_NAME:$T
+            docker push ${{ env.REGISTRY }}/$IMAGE_NAME:$T
+          done
