@@ -5,6 +5,13 @@ Putting your containers to sleep
 
 ---
 
+
+Wake them up by going to their page:
+
+https://github.com/user-attachments/assets/0665218e-b690-4066-9322-442a270d8d18
+
+Or by giving them any generic network traffic:
+
 https://github.com/vmorganp/Lazytainer/assets/31448722/91af5528-6fee-4837-b4d8-11c03e792e94
 
 ## Quick Explanation
