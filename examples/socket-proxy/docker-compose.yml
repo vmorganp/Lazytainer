@@ -1,0 +1,55 @@
+version: "3"
+services:
+  lazytainer:
+    container_name: lazytainer
+    # the published image predates wakeTrigger=web, so build from this repo's source
+    build: ../..
+    environment:
+      - VERBOSE=true # probably set this to false unless you're debugging
+      # talk to Docker through socket-proxy instead of a raw docker.sock mount
+      - DOCKER_HOST=tcp://socket-proxy:2375
+    ports:
+      - 81:81
+    # note: no /var/run/docker.sock volume here - only socket-proxy mounts it
+    labels:
+      # if there's no incoming traffic on port 81, stop whoami1
+      - "lazytainer.group.group1.pollRate=1"
+      - "lazytainer.group.group1.inactiveTimeout=5"
+      - "lazytainer.group.group1.ports=81"
+      - "lazytainer.group.group1.sleepMethod=stop"
+      - "lazytainer.group.group1.wakeTrigger=web"
+      - "lazytainer.group.group1.loadingPagePorts=81"
+      - "lazytainer.group.group1.loadingPageStartupWait=5"
+
+  socket-proxy:
+    image: lscr.io/linuxserver/socket-proxy:latest
+    container_name: socket-proxy
+    environment:
+      # only the endpoints lazytainer needs: list containers, plus
+      # start/stop/pause/unpause. everything else stays denied.
+      - CONTAINERS=1
+      - VERSION=1
+      - PING=1
+      - ALLOW_START=1
+      - ALLOW_STOP=1
+      # only needed if you switch sleepMethod to "pause" (not compatible
+      # with wakeTrigger=web - see the README)
+      - ALLOW_PAUSE=1
+      - ALLOW_UNPAUSE=1
+      - POST=0 # no general write access, only the ALLOW_* actions above
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /run
+
+  whoami1:
+    container_name: whoami1
+    image: containous/whoami
+    command: --port 81
+    network_mode: service:lazytainer
+    depends_on:
+      - lazytainer
+    labels:
+      - "lazytainer.group=group1"
