@@ -29,6 +29,11 @@ services:
       - "lazytainer.group.group2.inactiveTimeout=10"
       - "lazytainer.group.group2.ports=81,82"
       - "lazytainer.group.group2.sleepMethod=stop" # can be either "stop" or "pause", or left blank for stop
+      # web wake trigger: hitting the loading page on port 82 is the only way to
+      # wake group2; while up, traffic OR an active client keeps it running
+      - "lazytainer.group.group2.wakeTrigger=web"
+      - "lazytainer.group.group2.loadingPagePorts=82"
+      - "lazytainer.group.group2.loadingPageStartupWait=5"
 
   whoami1:
     container_name: whoami1

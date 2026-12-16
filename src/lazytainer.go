@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -18,6 +19,8 @@ var debugLogger *log.Logger
 var dockerClient *client.Client
 var ipv6Enabled bool
 var ipv4Enabled bool
+
+var defaultLoadingPageStartupWait int // overridable via LOADING_PAGE_STARTUP_WAIT or the per-group label
 
 func main() {
 	flags := log.LstdFlags | log.Lshortfile
@@ -45,6 +48,13 @@ func main() {
 		ipv4Enabled = true
 	} else {
 		ipv4Enabled = false
+	}
+
+	defaultLoadingPageStartupWait = 10
+	if envLoadingPageStartupWait, exists := os.LookupEnv("LOADING_PAGE_STARTUP_WAIT"); exists {
+		val, err := strconv.Atoi(envLoadingPageStartupWait)
+		check(err)
+		defaultLoadingPageStartupWait = val
 	}
 
 	// configure groups. eventually it might be nice to have file based config as well.
@@ -185,15 +195,74 @@ func configureFromLabels() map[string]LazyGroup {
 				debugLogger.Println("Using default sleepMethod of stop because " + prefix + groupName + ".sleepMethod was not set")
 			}
 
+			// configure wakeTrigger
+			wakeTrigger := "packetCount"
+			labelValueAsString, exists = labels[prefix+groupName+".wakeTrigger"]
+			if exists {
+				wakeTrigger = labelValueAsString
+			} else {
+				debugLogger.Println("Using default wakeTrigger of packetCount because " + prefix + groupName + ".wakeTrigger was not set")
+			}
+			if wakeTrigger != "packetCount" && wakeTrigger != "web" {
+				panic("Invalid wakeTrigger \"" + wakeTrigger + "\" for group " + groupName + "; must be \"packetCount\" or \"web\"")
+			}
+			// a paused container keeps its ports bound, so the loading page could never serve
+			if wakeTrigger == "web" && sleepMethod == "pause" {
+				panic("Invalid configuration for group " + groupName + ": wakeTrigger=web requires sleepMethod=stop (or blank); a paused container keeps its ports bound so the loading page could never serve")
+			}
+
+			// configure loadingPagePorts (defaults to all ports with wakeTrigger=web)
+			var loadingPagePorts []uint16
+			labelValueAsString, exists = labels[prefix+groupName+".loadingPagePorts"]
+			if exists {
+				for _, v := range strings.Split(labelValueAsString, ",") {
+					val, err := strconv.Atoi(v)
+					check(err)
+					loadingPagePorts = append(loadingPagePorts, uint16(val))
+				}
+			} else if wakeTrigger == "web" {
+				loadingPagePorts = ports
+			}
+
+			// every loadingPagePorts entry must also be a group port
+			if wakeTrigger == "web" {
+				for _, lp := range loadingPagePorts {
+					found := false
+					for _, p := range ports {
+						if p == lp {
+							found = true
+							break
+						}
+					}
+					if !found {
+						panic(fmt.Sprintf("%s.loadingPagePorts contains port %d which is not in %s.ports for group %s", prefix+groupName, lp, prefix+groupName, groupName))
+					}
+				}
+			}
+
+			// configure loadingPageStartupWait
+			loadingPageStartupWait := defaultLoadingPageStartupWait
+			labelValueAsString, exists = labels[prefix+groupName+".loadingPageStartupWait"]
+			if exists {
+				val, err := strconv.Atoi(labelValueAsString)
+				check(err)
+				loadingPageStartupWait = val
+			} else {
+				debugLogger.Println("Using default loadingPageStartupWait of", defaultLoadingPageStartupWait, "because "+prefix+groupName+".loadingPageStartupWait was not set")
+			}
+
 			groups[groupName] = LazyGroup{
-				groupName:           groupName,
-				inactiveTimeout:     inactiveTimeout,
-				minPacketThreshold:  minPacketThreshold,
-				ignoreActiveClients: ignoreActiveClients,
-				netInterface:        netInterface,
-				pollRate:            pollRate,
-				ports:               ports,
-				sleepMethod:         sleepMethod,
+				groupName:              groupName,
+				inactiveTimeout:        inactiveTimeout,
+				minPacketThreshold:     minPacketThreshold,
+				ignoreActiveClients:    ignoreActiveClients,
+				netInterface:           netInterface,
+				pollRate:               pollRate,
+				ports:                  ports,
+				sleepMethod:            sleepMethod,
+				wakeTrigger:            wakeTrigger,
+				loadingPagePorts:       loadingPagePorts,
+				loadingPageStartupWait: loadingPageStartupWait,
 			}
 		}
 	}

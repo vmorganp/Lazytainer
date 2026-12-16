@@ -73,15 +73,83 @@ lazytainer:
 
 Group properties that can be changed include:
 
-| Name                | description                                                                                                                                                                                        | required | default |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- |
-| ports               | Network ports associated with a group, can be comma separated. Should be the INTERNAL port, not the EXPOSED port. ex: service running on `8080` but exposed on `80` should have port set to `8080` | Yes      | n/a     |
-| inactiveTimeout     | Time (seconds) before container is stopped when there is insufficient network activity                                                                                                             | No       | 30      |
-| minPacketThreshold  | Minimum count of network packets for container to be on                                                                                                                                            | No       | 30      |
-| ignoreActiveClients | Determine container activity based on only packet count, ignoring connected client count.                                                                                                          | No       | false   |
-| pollRate            | How frequently (seconds) to check network activity                                                                                                                                                 | No       | 30      |
-| sleepMethod         | How to put the container to sleep. Can be `stop` or `pause`                                                                                                                                        | No       | `stop`  |
-| netInterface        | Network interface to listen on                                                                                                                                                                     | No       | `eth0`  |
+| Name                   | description                                                                                                                                                                                                          | required | default       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------- |
+| ports                  | Network ports associated with a group, can be comma separated. Should be the INTERNAL port, not the EXPOSED port. ex: service running on `8080` but exposed on `80` should have port set to `8080`                   | Yes      | n/a           |
+| inactiveTimeout        | Time (seconds) before container is stopped when there is insufficient network activity                                                                                                                               | No       | 30            |
+| minPacketThreshold     | Minimum count of network packets for container to be on                                                                                                                                                              | No       | 30            |
+| pollRate               | How frequently (seconds) to check network activity                                                                                                                                                                   | No       | 30            |
+| sleepMethod            | How to put the container to sleep. Can be `stop` or `pause`                                                                                                                                                          | No       | `stop`        |
+| netInterface           | Network interface to listen on                                                                                                                                                                                       | No       | `eth0`        |
+| ignoreActiveClients    | Determine container activity based on only packet count, ignoring connected client count.                                                                                                                            | No       | false         |
+| wakeTrigger            | How the group is woken from the off state. `packetCount` counts rx packets on the group's ports; `web` serves a "Loading, please wait" page and wakes only on hits to that page. See [Wake Triggers](#wake-triggers) | No       | `packetCount` |
+| loadingPagePorts       | Comma-separated subset of the group's `ports` that serve the loading page. Every port listed here must also appear in `ports`. Only used when `wakeTrigger=web`; defaults to all group ports                         | No       | all `ports`   |
+| loadingPageStartupWait | Seconds to wait before the _first_ auto-reload of the loading page. Takes precedence over the `LOADING_PAGE_STARTUP_WAIT` env var                                                                                    | No       | 10            |
+
+### Wake Triggers
+
+Lazytainer separates how a sleeping group gets woken up into two mutually
+exclusive mechanisms, selected with `wakeTrigger`:
+
+- **`packetCount` (default):** the original behavior. Lazytainer counts rx
+  packets on the group's ports and starts the group once
+  `minPacketThreshold` packets arrive within the inactivity window. No loading
+  page is served; while the group is off, its ports are dead and only traffic
+  that reaches them (e.g. via a reverse proxy or retrying client) can wake it.
+- **`web`:** lazytainer binds the ports listed in `loadingPagePorts` itself
+  while the group is off and serves a temporary per-group "Loading, please wait"
+  page. The page auto-reloads (first reload after `loadingPageStartupWait`
+  seconds, then every 3 seconds). A request to the page is the
+  _only_ wake trigger in this mode — packet traffic cannot start the group while
+  it is off. Once the group is up, lazytainer still counts rx packets on the
+  group's ports and uses them (with `minPacketThreshold`) to decide whether the
+  group stays on or shuts down. The first request starts the group immediately:
+  lazytainer releases the ports on the spot so the service containers can bind
+  them.
+
+```yaml
+lazytainer:
+  # ... configuration omitted for brevity
+  ports:
+    - 81:81
+    - 82:82
+  labels:
+    - "lazytainer.group.website.ports=81,82,3306"
+    - "lazytainer.group.website.wakeTrigger=web"
+    - "lazytainer.group.website.loadingPagePorts=81,82" # optional, defaults to all group ports
+    - "lazytainer.group.website.loadingPageStartupWait=10" # optional, default 10
+```
+
+Notes and limitations:
+
+- **HTTP only.** The loading page is an HTTP server; only use
+  `wakeTrigger=web` for groups whose loading-page ports carry HTTP traffic.
+- **Failed starts are not recovered in v1.** If the service fails to start or
+  crashes before binding the port, the port stays free and the loading page is
+  gone (browsers will see connection refused) until the group is started
+  again. There is no watchdog.
+- **Slow starts can break the auto-reload chain.** The first page hit frees
+  the ports right away; if the service takes longer than
+  `loadingPageStartupWait` seconds to bind, the first auto-reload hits
+  connection refused and the page's reload script is gone with it. Reload
+  manually in that case.
+- **`wakeTrigger=web` requires `sleepMethod=stop`.** A paused container keeps
+  its ports bound, so the loading page could never serve. Lazytainer refuses
+  this combination at startup.
+- Hitting the loading page (even once) is enough to start the group; with
+  `wakeTrigger=web`, packet traffic plays no part in _starting_ the group, but
+  `minPacketThreshold` and packet counting still govern when an up group shuts
+  back down.
+
+The default first-reload delay can also be set globally via environment
+variable (the per-group `loadingPageStartupWait` label takes precedence):
+
+```yaml
+lazytainer:
+  # ... configuration omitted for brevity
+  environment:
+    - LOADING_PAGE_STARTUP_WAIT=15
+```
 
 ### Additional Configuration
 
