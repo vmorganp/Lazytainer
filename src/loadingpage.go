@@ -33,10 +33,53 @@ type LoadingServer struct {
 // JS reload chain: first reload after StartupWait, then every 3 seconds;
 // the "woken" query param keeps the two delays distinct across reloads.
 var loadingPageTemplate = template.Must(template.New("loadingpage").Parse(`<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <title>{{.GroupName}}</title>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+	:root { color-scheme: light dark; }
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		min-height: 100vh;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+		background: light-dark(#f4f5f7, #101216);
+		color: light-dark(#1c1e21, #e8eaed);
+	}
+	.card {
+		text-align: center;
+		padding: 2.5rem 3rem;
+		max-width: 26rem;
+	}
+	.spinner {
+		width: 2.5rem;
+		height: 2.5rem;
+		margin: 0 auto 1.5rem;
+		border-radius: 50%;
+		border: 3px solid light-dark(#d5d8dd, #2c3038);
+		border-top-color: #4f8cff;
+		animation: spin 0.9s linear infinite;
+	}
+	@keyframes spin { to { transform: rotate(360deg); } }
+	@media (prefers-reduced-motion: reduce) {
+		.spinner { animation-duration: 2.5s; }
+	}
+	h1 {
+		font-size: 1.25rem;
+		font-weight: 600;
+		margin: 0 0 0.5rem;
+	}
+	p {
+		margin: 0;
+		font-size: 0.95rem;
+		color: light-dark(#5f6570, #9aa0aa);
+	}
+</style>
 <script>
 (function() {
 	var firstDelay = {{.StartupWait}};
@@ -49,8 +92,11 @@ var loadingPageTemplate = template.Must(template.New("loadingpage").Parse(`<!DOC
 </script>
 </head>
 <body>
-<h1>{{.GroupName}} is starting, please wait.</h1>
-<p>This service is currently loading.</p>
+<div class="card">
+	<div class="spinner"></div>
+	<h1>{{.GroupName}} is starting</h1>
+	<p>This service is currently loading. The page will refresh automatically.</p>
+</div>
 </body>
 </html>
 `))
